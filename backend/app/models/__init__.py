@@ -4,3 +4,6 @@ from app.models.ticket import Ticket
 from app.models.comment import Comment
 from app.models.ticket_history import TicketHistory
 from app.models.email_domain import EmailDomain
+from app.models.sla_policy import SLAPolicy
+from app.models.notification import Notification
+from app.models.technician_skill import TechnicianSkill

@@ -25,3 +25,28 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Temporary Admin Utility Scripts
+backend/create_admin.py
+backend/check_admin_password.py
+backend/reset_admin_password.py
+
+# Ignore old ML model
+/ml-model/
+
+# Ignore V3.1 contents by default
+/ml-model-v3-1/*
+
+# Keep active model directory and model file
+!/ml-model-v3-1/models/
+!/ml-model-v3-1/models/category_model_v3_1.joblib
+
+# Ignore experimental ML versions
+/ml-model-v2/
+/ml-model-v3/
+
+# Ignore all V3.1 model outputs
+/ml-model-v3-1/models/*
+
+# Keep only the active trained model
+!/ml-model-v3-1/models/category_model_v3_1.joblib

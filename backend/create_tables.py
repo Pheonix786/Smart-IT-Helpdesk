@@ -2,7 +2,17 @@
 from app.database import Base, engine
 
 # Import all models so SQLAlchemy knows about them
-from app.models import Role, User, Ticket, Comment, TicketHistory, EmailDomain
+from app.models import (
+    Role,
+    User,
+    Ticket,
+    Comment,
+    TicketHistory,
+    EmailDomain,
+    SLAPolicy,
+    Notification,
+    TechnicianSkill,
+)
 
 try:
     Base.metadata.create_all(bind=engine)

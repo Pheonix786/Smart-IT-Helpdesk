@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Inter, system-ui, sans-serif;
+}
+/* Global day/night theme. The selected mode is shared by every role and login. */
+:root {
+  color-scheme: dark;
+  --app-bg: #080d19;
+  --app-surface: #0d1424;
+  --app-card: #111b2e;
+  --app-subtle: #172338;
+  --app-text: #f8fafc;
+  --app-muted: #94a3b8;
+  --app-border: #263449;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --app-bg: #f3f6fc;
+  --app-surface: #ffffff;
+  --app-card: #ffffff;
+  --app-subtle: #eef2f8;
+  --app-text: #172033;
+  --app-muted: #64748b;
+  --app-border: #dbe3ef;
+}
+
+body { background: var(--app-bg); color: var(--app-text); transition: background-color .2s ease, color .2s ease; }
+.surface-card { background: var(--app-card); border-color: var(--app-border); color: var(--app-text); }
+.surface-subtle { background: var(--app-subtle); color: var(--app-text); }
+.muted-text { color: var(--app-muted); }
+
+:root[data-theme="light"] .bg-slate-950,
+:root[data-theme="light"] .bg-\[\#080D19\],
+:root[data-theme="light"] .bg-\[\#080d19\] { background-color: var(--app-bg) !important; }
+:root[data-theme="light"] .bg-slate-900,
+:root[data-theme="light"] .bg-\[\#0D1424\],
+:root[data-theme="light"] .bg-\[\#0d1424\] { background-color: var(--app-surface) !important; }
+:root[data-theme="light"] .bg-\[\#111B2E\],
+:root[data-theme="light"] .bg-\[\#111b2e\],
+:root[data-theme="light"] .bg-slate-900\/50 { background-color: var(--app-card) !important; }
+:root[data-theme="light"] .bg-slate-800,
+:root[data-theme="light"] .bg-slate-700\/50 { background-color: var(--app-subtle) !important; }
+:root[data-theme="light"] .text-white { color: var(--app-text) !important; }
+:root[data-theme="light"] .text-slate-100,
+:root[data-theme="light"] .text-slate-200,
+:root[data-theme="light"] .text-slate-300 { color: #263449 !important; }
+:root[data-theme="light"] .text-slate-400,
+:root[data-theme="light"] .text-slate-500 { color: var(--app-muted) !important; }
+:root[data-theme="light"] .border-slate-800,
+:root[data-theme="light"] .border-slate-700,
+:root[data-theme="light"] .border-slate-600 { border-color: var(--app-border) !important; }
+:root[data-theme="light"] .hover\:bg-slate-800:hover,
+:root[data-theme="light"] .hover\:bg-slate-900:hover { background-color: var(--app-subtle) !important; }
+:root[data-theme="light"] input,
+:root[data-theme="light"] textarea,
+:root[data-theme="light"] select { background-color: #fff; color: #172033; border-color: #cbd5e1; }
+:root[data-theme="light"] input::placeholder,
+:root[data-theme="light"] textarea::placeholder { color: #94a3b8; }
+/* Preserve contrast on intentionally colored buttons and the login hero. */
+:root[data-theme="light"] .bg-gradient-to-br .text-white,
+:root[data-theme="light"] .bg-violet-600.text-white,
+:root[data-theme="light"] .bg-red-600.text-white,
+:root[data-theme="light"] .bg-emerald-600.text-white,
+:root[data-theme="light"] .bg-blue-600.text-white { color: #ffffff !important; }

@@ -1,6 +1,15 @@
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey
+
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    Text,
+    DateTime,
+    ForeignKey
+)
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+
 from app.database import Base
 
 
@@ -20,11 +29,48 @@ class Ticket(Base):
 
     status = Column(String(30), default="open")
 
-    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    created_by = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=False
+    )
 
-    assigned_to = Column(Integer, ForeignKey("users.id"), nullable=True)
+    assigned_to = Column(
+        Integer,
+        ForeignKey("users.id"),
+        nullable=True
+    )
 
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # SLA policy applied when ticket is created
+    sla_policy_id = Column(
+        Integer,
+        ForeignKey("sla_policies.id"),
+        nullable=True
+    )
+
+    # SLA deadlines (UTC)
+    response_due_at = Column(DateTime, nullable=True)
+
+    resolution_due_at = Column(DateTime, nullable=True)
+
+    # Actual response timestamp (UTC)
+    first_response_at = Column(DateTime, nullable=True)
+
+    # SLA breach timestamps (UTC)
+    sla_response_breached_at = Column(
+        DateTime,
+        nullable=True
+    )
+
+    sla_resolution_breached_at = Column(
+        DateTime,
+        nullable=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now()
+    )
 
     updated_at = Column(
         DateTime(timezone=True),
@@ -44,6 +90,17 @@ class Ticket(Base):
         back_populates="tickets_assigned"
     )
 
-    comments = relationship("Comment", back_populates="ticket")
+    comments = relationship(
+        "Comment",
+        back_populates="ticket"
+    )
 
-    history = relationship("TicketHistory", back_populates="ticket")
+    history = relationship(
+        "TicketHistory",
+        back_populates="ticket"
+    )
+
+    sla_policy = relationship(
+        "SLAPolicy",
+        back_populates="tickets"
+    )
