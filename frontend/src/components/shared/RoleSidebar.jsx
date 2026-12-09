@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   LayoutDashboard, Ticket, PlusCircle, ClipboardList, Bell, UserRound,
   Settings, ShieldCheck, Users, Wrench, BarChart3, LogOut, PanelLeftClose,
+  UserCheck, Building2, ShieldCheck as SuperAdminIcon,
   PanelLeftOpen, X, Headset
 } from "lucide-react";
 import api from "../../services/api";
@@ -9,7 +10,10 @@ import api from "../../services/api";
 const NAVIGATION = {
   admin: [
     { label: "Overview", icon: LayoutDashboard }, { label: "Tickets", icon: Ticket },
-    { label: "Users", icon: Users }, { label: "Technicians", icon: Wrench },
+    { label: "Users", icon: Users },
+    { label: "Employee Approvals", icon: UserCheck },
+    { label: "Departments & Teams", icon: Building2 },
+    { label: "Technicians", icon: Wrench },
     { label: "Analytics", icon: BarChart3 }, { label: "Notifications", icon: Bell },
     { label: "Profile", icon: UserRound }, { label: "Settings", icon: Settings },
     { label: "Account & Security", icon: ShieldCheck },
@@ -29,7 +33,32 @@ const NAVIGATION = {
 
 export default function RoleSidebar({ role, active, onNavigate, user, logout, collapsed, onToggleCollapse, mobileOpen, onMobileClose }) {
   const [unread, setUnread] = useState(0);
-  const items = NAVIGATION[role] || [];
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const isRoot = Boolean(user?.is_main_super_admin);
+  const isDelegated = Boolean(user?.is_delegated_super_admin);
+  const hasPermission = (permission) =>
+    isRoot || (Array.isArray(user?.admin_permissions) && user.admin_permissions.includes(permission));
+
+  const permissionByLabel = {
+    "Users": "manage_users",
+    "Employee Approvals": "manage_approvals",
+    "Departments & Teams": "manage_departments",
+    "Technicians": "manage_technicians",
+    "Analytics": "view_analytics",
+  };
+
+  let items = [...(NAVIGATION[role] || [])];
+  if (role === "admin") {
+    items = items.filter(item => {
+      if (item.label === "Tickets") return hasPermission("manage_tickets") || hasPermission("assign_tickets");
+      if (item.label === "Users") return hasPermission("manage_users") || hasPermission("create_admin");
+      return !permissionByLabel[item.label] || hasPermission(permissionByLabel[item.label]);
+    });
+  }
+  if (role === "admin" && (isRoot || (isDelegated && hasPermission("manage_admin_permissions")))) {
+    const profileIndex = items.findIndex(item => item.label === "Profile");
+    items.splice(profileIndex < 0 ? items.length : profileIndex, 0, { label: "Super Admin Management", icon: SuperAdminIcon });
+  }
   const compact = collapsed && !mobileOpen;
 
   const refreshUnread = useCallback(async () => {
@@ -37,7 +66,16 @@ export default function RoleSidebar({ role, active, onNavigate, user, logout, co
       const response = await api.get("/notifications/unread-count");
       setUnread(Number(response.data?.unread_count || 0));
     } catch { /* Keep navigation available during notification outages. */ }
-  }, []);
+
+    if (role === "admin" && hasPermission("manage_approvals")) {
+      try {
+        const response = await api.get("/admin/users/pending");
+        setPendingApprovals(Array.isArray(response.data) ? response.data.length : 0);
+      } catch { /* Keep navigation available if approval counts cannot load. */ }
+    } else {
+      setPendingApprovals(0);
+    }
+  }, [role, user?.is_main_super_admin, user?.is_delegated_super_admin, user?.admin_permissions]);
 
   useEffect(() => {
     refreshUnread();
@@ -62,6 +100,7 @@ export default function RoleSidebar({ role, active, onNavigate, user, logout, co
         {items.map(({ label, icon: Icon }) => <button key={label} type="button" title={compact ? label : undefined} onClick={() => onNavigate(label)} className={`relative flex w-full items-center rounded-xl px-3 py-3 text-left text-sm transition ${compact ? "lg:justify-center" : "gap-3"} ${active === label ? "bg-violet-600 text-white shadow-lg shadow-violet-950/30" : "text-slate-400 hover:bg-slate-800 hover:text-white"}`}>
           <Icon size={19} className="shrink-0"/>{!compact && <span className="min-w-0 flex-1">{label}</span>}
           {label === "Notifications" && unread > 0 && <span className={`flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white ${compact ? "absolute right-2 top-1" : ""}`}>{unread > 99 ? "99+" : unread}</span>}
+          {label === "Employee Approvals" && pendingApprovals > 0 && <span className={`flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950 ${compact ? "absolute right-2 top-1" : ""}`}>{pendingApprovals > 99 ? "99+" : pendingApprovals}</span>}
         </button>)}
       </nav>
       <div className="mt-4 border-t border-slate-800 pt-4">

@@ -12,6 +12,9 @@ import {
   AlertCircle,
   Wrench,
   X,
+  UserPlus,
+  KeyRound,
+  Copy,
 } from "lucide-react";
 
 import api from "../../services/api";
@@ -25,8 +28,27 @@ const ROLE_OPTIONS = [
 
 export default function UserManagement() {
   const { user: currentUser } = useAuth();
+  const isRoot = Boolean(currentUser?.is_main_super_admin);
+  const hasPermission = (permission) => isRoot ||
+    (Array.isArray(currentUser?.admin_permissions) && currentUser.admin_permissions.includes(permission));
+  const canCreateAdmin = hasPermission("create_admin");
+  const canCreateStandardUsers = hasPermission("manage_users");
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const defaultCreateRole = currentUser?.is_main_super_admin || currentUser?.admin_permissions?.includes("manage_users") ? "employee" : "admin";
+  const [newUser, setNewUser] = useState({ full_name: "", email: "", password: "", role_name: defaultCreateRole });
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [temporaryPasswordFor, setTemporaryPasswordFor] = useState("");
+  const [resetBusyUserId, setResetBusyUserId] = useState(null);
 
   const [users, setUsers] = useState([]);
+  const [departmentNames, setDepartmentNames] = useState({});
+  const [teamNames, setTeamNames] = useState({});
+  const [departmentOptions, setDepartmentOptions] = useState([]);
+  const [teamsByDepartment, setTeamsByDepartment] = useState({});
+  const [assignmentDrafts, setAssignmentDrafts] = useState({});
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [teamFilter, setTeamFilter] = useState("all");
   const [selectedRoles, setSelectedRoles] = useState({});
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -46,9 +68,43 @@ export default function UserManagement() {
       setLoading(true);
       setError("");
 
-      const response = await api.get("/admin/users");
-      const userList = response.data;
-
+      const [response, departmentResponse] = await Promise.all([
+        api.get("/admin/users"),
+        api.get("/admin/departments"),
+      ]);
+      const userList = response.data || [];
+      const departmentList = departmentResponse.data || [];
+      const departmentMap = {};
+      const teamMap = {};
+      const teamsGrouped = {};
+      departmentList.forEach((department) => {
+        departmentMap[department.id] = department.name;
+      });
+      const teamResponses = await Promise.all(
+        departmentList.map((department) =>
+          api.get(`/admin/departments/${department.id}/teams`)
+        )
+      );
+      teamResponses.forEach((teamResponse, index) => {
+        const departmentId = departmentList[index].id;
+        const activeTeams = (teamResponse.data || []).filter((team) => team.is_active);
+        teamsGrouped[departmentId] = activeTeams;
+        activeTeams.forEach((team) => {
+          teamMap[team.id] = team.name;
+        });
+      });
+      setDepartmentOptions(departmentList.filter((department) => department.is_active));
+      setDepartmentNames(departmentMap);
+      setTeamNames(teamMap);
+      setTeamsByDepartment(teamsGrouped);
+      const drafts = {};
+      userList.forEach((item) => {
+        drafts[item.id] = {
+          department_id: item.department_id ? String(item.department_id) : "",
+          team_id: item.team_id ? String(item.team_id) : "",
+        };
+      });
+      setAssignmentDrafts(drafts);
       setUsers(userList);
 
       const roleSelections = {};
@@ -64,6 +120,46 @@ export default function UserManagement() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const refreshAllUsers = () => {
+    fetchUsers();
+  };
+
+  const createUser = async (event) => {
+    event.preventDefault();
+    setError(""); setSuccess("");
+    const roleName = newUser.role_name;
+    if (roleName === "admin" && !canCreateAdmin) return;
+    if (roleName !== "admin" && !canCreateStandardUsers) return;
+    setCreateBusy(true);
+    try {
+      await api.post("/admin/users", {
+        full_name: newUser.full_name.trim(),
+        email: newUser.email.trim().toLowerCase(),
+        password: newUser.password,
+        role_name: roleName,
+      });
+      setShowCreateModal(false);
+      setNewUser({ full_name: "", email: "", password: "", role_name: defaultCreateRole });
+      setSuccess("User account created successfully.");
+      await fetchUsers();
+    } catch (err) {
+      setError(err.response?.data?.detail || "Unable to create this account.");
+    } finally { setCreateBusy(false); }
+  };
+
+  const issueTemporaryPassword = async (item) => {
+    if (!isRoot || !window.confirm(`Issue a temporary password for ${item.full_name}? They must change it at next login.`)) return;
+    setResetBusyUserId(item.id); setError(""); setSuccess("");
+    try {
+      const response = await api.post(`/admin/users/${item.id}/temporary-password`);
+      setTemporaryPassword(response.data?.temporary_password || "");
+      setTemporaryPasswordFor(item.full_name);
+      setSuccess("Temporary password generated. Copy it now; it will not be shown again.");
+    } catch (err) {
+      setError(err.response?.data?.detail || "Unable to issue a temporary password.");
+    } finally { setResetBusyUserId(null); }
   };
 
   useEffect(() => {
@@ -86,9 +182,13 @@ export default function UserManagement() {
         (statusFilter === "active" && item.is_active) ||
         (statusFilter === "inactive" && !item.is_active);
 
-      return searchMatch && roleMatch && statusMatch;
+      const departmentMatch =
+        departmentFilter === "all" || String(item.department_id) === departmentFilter;
+      const teamMatch =
+        teamFilter === "all" || String(item.team_id) === teamFilter;
+      return searchMatch && roleMatch && statusMatch && departmentMatch && teamMatch;
     });
-  }, [users, search, roleFilter, statusFilter]);
+  }, [users, search, roleFilter, statusFilter, departmentFilter, teamFilter]);
 
   const activeUsers = users.filter((item) => item.is_active).length;
   const inactiveUsers = users.length - activeUsers;
@@ -107,6 +207,52 @@ export default function UserManagement() {
     } else {
       setSuccess(message);
       setError("");
+    }
+  };
+
+  const updateAssignmentDraft = (userId, field, value) => {
+    setAssignmentDrafts((previous) => ({
+      ...previous,
+      [userId]: {
+        ...(previous[userId] || {}),
+        [field]: value,
+        ...(field === "department_id" ? { team_id: "" } : {}),
+      },
+    }));
+  };
+
+  const updateUserDepartmentTeam = async (item) => {
+    const draft = assignmentDrafts[item.id] || {};
+    const departmentId = Number(draft.department_id);
+    const teamId = Number(draft.team_id);
+
+    if (!departmentId || !teamId) {
+      showMessage("Select both a department and a team before saving.", "error");
+      return;
+    }
+    if (
+      Number(item.department_id) === departmentId &&
+      Number(item.team_id) === teamId
+    ) {
+      showMessage("No department or team changes to save.");
+      return;
+    }
+
+    try {
+      setActionUserId(item.id);
+      await api.patch(`/admin/users/${item.id}/department-team`, {
+        department_id: departmentId,
+        team_id: teamId,
+      });
+      showMessage(`Department and team updated for ${item.full_name}.`);
+      await fetchUsers();
+    } catch (err) {
+      showMessage(
+        err.response?.data?.detail || "Unable to update department and team.",
+        "error"
+      );
+    } finally {
+      setActionUserId(null);
     }
   };
 
@@ -324,13 +470,19 @@ export default function UserManagement() {
           </p>
         </div>
 
-        <button
-          onClick={fetchUsers}
-          className="flex items-center gap-2 rounded-xl border border-slate-700 bg-[#111B2E] px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:border-violet-500 hover:bg-violet-500/10 hover:text-white"
-        >
-          <RefreshCw size={16} />
-          Refresh
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {(canCreateStandardUsers || canCreateAdmin) && <button
+            onClick={() => setShowCreateModal(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+          ><UserPlus size={16}/> Create User</button>}
+          <button
+            onClick={refreshAllUsers}
+            className="flex items-center gap-2 rounded-xl border border-slate-700 bg-[#111B2E] px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:border-violet-500 hover:bg-violet-500/10 hover:text-white"
+          >
+            <RefreshCw size={16} />
+            Refresh
+          </button>
+        </div>
       </div>
 
       {/* Error message */}
@@ -420,6 +572,24 @@ export default function UserManagement() {
           <option value="active">Active</option>
           <option value="inactive">Inactive</option>
         </select>
+        <select
+          value={departmentFilter}
+          onChange={(event) => { setDepartmentFilter(event.target.value); setTeamFilter("all"); }}
+          className="rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-slate-300 outline-none focus:border-violet-500"
+        >
+          <option value="all">All Departments</option>
+          {departmentOptions.map((department) => <option key={department.id} value={String(department.id)}>{department.name}</option>)}
+        </select>
+        <select
+          value={teamFilter}
+          onChange={(event) => setTeamFilter(event.target.value)}
+          className="rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-slate-300 outline-none focus:border-violet-500"
+        >
+          <option value="all">All Teams</option>
+          {Object.entries(teamNames)
+            .filter(([teamId]) => departmentFilter === "all" || users.some((item) => String(item.team_id) === String(teamId) && String(item.department_id) === departmentFilter))
+            .map(([teamId, teamName]) => <option key={teamId} value={String(teamId)}>{teamName}</option>)}
+        </select>
       </div>
 
       {/* User table */}
@@ -452,11 +622,12 @@ export default function UserManagement() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px] text-left text-sm">
+            <table className="w-full min-w-[1250px] text-left text-sm">
 
               <thead className="bg-[#0D1424] text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="px-5 py-4">User Details</th>
+                  <th className="px-5 py-4">Department / Team</th>
                   <th className="px-5 py-4">Current Role</th>
                   <th className="px-5 py-4">Technician Skills</th>
                   <th className="px-5 py-4">Change Role</th>
@@ -505,6 +676,55 @@ export default function UserManagement() {
                             </div>
                           </div>
 
+                        </div>
+                      </td>
+
+                      {/* Department and team assignment */}
+                      <td className="px-5 py-5">
+                        <div className="flex min-w-[230px] flex-col gap-2">
+                          <select
+                            value={assignmentDrafts[item.id]?.department_id || ""}
+                            onChange={(event) =>
+                              updateAssignmentDraft(item.id, "department_id", event.target.value)
+                            }
+                            disabled={busy}
+                            className="w-full rounded-lg border border-slate-700 bg-[#0D1424] px-2 py-2 text-xs text-slate-200 outline-none focus:border-cyan-500 disabled:opacity-50"
+                          >
+                            <option value="">Select department</option>
+                            {departmentOptions.map((department) => (
+                              <option key={department.id} value={String(department.id)}>
+                                {department.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={assignmentDrafts[item.id]?.team_id || ""}
+                            onChange={(event) =>
+                              updateAssignmentDraft(item.id, "team_id", event.target.value)
+                            }
+                            disabled={busy || !assignmentDrafts[item.id]?.department_id}
+                            className="w-full rounded-lg border border-slate-700 bg-[#0D1424] px-2 py-2 text-xs text-slate-200 outline-none focus:border-cyan-500 disabled:opacity-50"
+                          >
+                            <option value="">Select team</option>
+                            {(teamsByDepartment[assignmentDrafts[item.id]?.department_id] || []).map((team) => (
+                              <option key={team.id} value={String(team.id)}>
+                                {team.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            onClick={() => updateUserDepartmentTeam(item)}
+                            disabled={
+                              busy ||
+                              !assignmentDrafts[item.id]?.department_id ||
+                              !assignmentDrafts[item.id]?.team_id ||
+                              (String(item.department_id || "") === assignmentDrafts[item.id]?.department_id &&
+                               String(item.team_id || "") === assignmentDrafts[item.id]?.team_id)
+                            }
+                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-cyan-500 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Save size={13} /> Save Assignment
+                          </button>
                         </div>
                       </td>
 
@@ -606,7 +826,13 @@ export default function UserManagement() {
                             Protected
                           </span>
                         ) : (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isRoot && <button
+                              onClick={() => issueTemporaryPassword(item)}
+                              disabled={busy || resetBusyUserId === item.id}
+                              title="Issue one-time temporary password; user must change it at next login"
+                              className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/20 bg-cyan-500/10 px-2.5 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 disabled:opacity-50"
+                            ><KeyRound size={14}/>{resetBusyUserId === item.id ? "Issuing..." : "Reset password"}</button>}
 
                             <button
                               onClick={() => toggleUserStatus(item)}
@@ -659,6 +885,34 @@ export default function UserManagement() {
           Deactivate those accounts instead.
         </p>
       </div>
+
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form onSubmit={createUser} className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-700 bg-[#111B2E] p-6 shadow-2xl">
+            <div className="flex items-center justify-between"><div><h3 className="text-xl font-bold text-white">Create User</h3><p className="mt-1 text-xs text-slate-400">Create an approved platform account directly.</p></div><button type="button" onClick={() => setShowCreateModal(false)} className="rounded-lg p-2 text-slate-400 hover:bg-slate-800"><X size={18}/></button></div>
+            <input required minLength={2} maxLength={100} value={newUser.full_name} onChange={e => setNewUser(v => ({...v, full_name:e.target.value}))} placeholder="Full name" className="w-full rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-white"/>
+            <input required type="email" value={newUser.email} onChange={e => setNewUser(v => ({...v, email:e.target.value}))} placeholder="Email address" className="w-full rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-white"/>
+            <input required minLength={8} maxLength={128} type="password" autoComplete="new-password" value={newUser.password} onChange={e => setNewUser(v => ({...v, password:e.target.value}))} placeholder="Initial password (8+ characters)" className="w-full rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-white"/>
+            <select value={newUser.role_name} onChange={e => setNewUser(v => ({...v, role_name:e.target.value}))} className="w-full rounded-xl border border-slate-700 bg-[#0D1424] px-4 py-3 text-sm text-white">
+              {canCreateStandardUsers && <><option value="employee">Employee</option><option value="technician">Technician</option></>}
+              {canCreateAdmin && <option value="admin">Ordinary Admin</option>}
+            </select>
+            <p className="text-xs leading-5 text-slate-500">Only ordinary Admin, Technician and Employee roles can be created here. Super Admin accounts cannot be created from this form.</p>
+            <div className="flex justify-end gap-2"><button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-slate-700 px-4 py-2.5 text-sm text-slate-300">Cancel</button><button disabled={createBusy} className="rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{createBusy ? "Creating..." : "Create account"}</button></div>
+          </form>
+        </div>
+      )}
+
+      {temporaryPassword && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-cyan-500/30 bg-[#111B2E] p-6 shadow-2xl">
+            <div><h3 className="text-lg font-bold text-white">Temporary password issued</h3><p className="mt-1 text-sm text-slate-400">For {temporaryPasswordFor}. Share it securely; the user must change it immediately after login.</p></div>
+            <div className="rounded-xl border border-slate-700 bg-[#0D1424] p-4 font-mono text-sm text-cyan-200 break-all">{temporaryPassword}</div>
+            <div className="flex justify-end gap-2"><button onClick={() => { navigator.clipboard?.writeText(temporaryPassword); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm text-slate-200"><Copy size={15}/> Copy</button><button onClick={() => { setTemporaryPassword(""); setTemporaryPasswordFor(""); }} className="rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white">I have saved it</button></div>
+            <p className="text-xs text-amber-300">This password is displayed only once. Closing this window removes it from the screen.</p>
+          </div>
+        </div>
+      )}
 
       {/* Technician Skill Manager */}
       {skillModalUser && (

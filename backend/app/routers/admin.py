@@ -1,6 +1,9 @@
+import secrets
 
 
 from app.models.email_domain import EmailDomain
+from app.models.department import Department
+from app.models.team import Team
 from app.core.security import hash_password
 from app.schemas.admin import (
     RoleUpdate,
@@ -9,12 +12,20 @@ from app.schemas.admin import (
     AdminUserCreate,
     EmailDomainCreate,
     EmailDomainStatusUpdate,
-    EmailDomainResponse
+    EmailDomainResponse,
+    UserApprovalUpdate,
+    UserDepartmentTeamUpdate,
+    DepartmentCreate,
+    DepartmentUpdate,
+    DepartmentResponse,
+    TeamCreate,
+    TeamUpdate,
+    TeamResponse
 )
 from fastapi import APIRouter, Depends, HTTPException, Body
 from sqlalchemy.orm import Session
 
-from app.core.dependencies import get_db, require_roles
+from app.core.dependencies import (get_db, require_roles, require_admin_permission, require_any_admin_permission, assert_admin_permission)
 from app.models.user import User
 from app.models.role import Role
 from app.models.ticket import Ticket
@@ -38,6 +49,15 @@ router = APIRouter(
 )
 
 
+def _protect_main_super_admin(target_user: User):
+    """The Main Super Admin identity cannot be changed through ordinary admin APIs."""
+    if bool(getattr(target_user, "is_main_super_admin", False)):
+        raise HTTPException(
+            status_code=403,
+            detail="The Main Super Admin account is protected and cannot be modified through this operation."
+        )
+
+
 
 
 # Technician Skill Management (Phase 6)
@@ -45,7 +65,7 @@ router = APIRouter(
 def get_technician_skills(
     technician_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_technicians"))
 ):
     technician = db.query(User).join(Role).filter(
         User.id == technician_id,
@@ -71,7 +91,7 @@ def update_technician_skills(
     technician_id: int,
     payload: dict = Body(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_technicians"))
 ):
     technician = db.query(User).join(Role).filter(
         User.id == technician_id,
@@ -142,9 +162,238 @@ def admin_dashboard(
 )
 def get_all_users(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_any_admin_permission("manage_users", "create_admin"))
 ):
     return db.query(User).order_by(User.id).all()
+
+
+# ==========================================
+# PHASE 10: DEPARTMENT, TEAM & APPROVAL APIs
+# ==========================================
+
+@router.get("/users/pending", response_model=list[AdminUserResponse])
+def get_pending_users(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_approvals"))
+):
+    return db.query(User).filter(
+        User.approval_status == "pending"
+    ).order_by(User.created_at.asc()).all()
+
+
+@router.patch("/users/{user_id}/approval", response_model=AdminUserResponse)
+def update_user_approval(
+    user_id: int,
+    payload: UserApprovalUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_approvals"))
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    _protect_main_super_admin(user)
+    if user.role.name != "employee":
+        raise HTTPException(status_code=400, detail="Only employee registrations use this approval workflow")
+
+    previous_status = user.approval_status
+    user.approval_status = payload.approval_status
+    user.is_active = payload.approval_status == "approved"
+
+    if previous_status != payload.approval_status:
+        if payload.approval_status == "approved":
+            notification_title = "Registration approved"
+            notification_message = "Your employee registration has been approved. You can now sign in to Smart IT Helpdesk."
+            notification_type = "account_approved"
+        else:
+            notification_title = "Registration update"
+            notification_message = "Your employee registration was rejected. Please correct your details and submit the registration again."
+            notification_type = "account_rejected"
+
+        notify_users(
+            db=db,
+            user_ids=[user.id],
+            title=notification_title,
+            message=notification_message,
+            notification_type=notification_type,
+            dedupe_key=f"user:{user.id}:approval:{payload.approval_status}:{datetime.utcnow().timestamp()}",
+        )
+
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.patch("/users/{user_id}/department-team", response_model=AdminUserResponse)
+def update_user_department_team(
+    user_id: int,
+    payload: UserDepartmentTeamUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    _protect_main_super_admin(user)
+
+    department = db.query(Department).filter(
+        Department.id == payload.department_id,
+        Department.is_active.is_(True)
+    ).first()
+    if not department:
+        raise HTTPException(status_code=400, detail="Selected department is not active")
+
+    team = db.query(Team).filter(
+        Team.id == payload.team_id,
+        Team.department_id == payload.department_id,
+        Team.is_active.is_(True)
+    ).first()
+    if not team:
+        raise HTTPException(status_code=400, detail="Selected team is not active or does not belong to the department")
+
+    user.department_id = payload.department_id
+    user.team_id = payload.team_id
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+@router.get("/departments", response_model=list[DepartmentResponse])
+def admin_list_departments(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    return db.query(Department).order_by(Department.name.asc()).all()
+
+
+@router.post("/departments", response_model=DepartmentResponse, status_code=201)
+def admin_create_department(
+    payload: DepartmentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    name = payload.name.strip()
+    if db.query(Department).filter(Department.name.ilike(name)).first():
+        raise HTTPException(status_code=409, detail="Department already exists")
+    department = Department(name=name, description=payload.description, is_active=True)
+    db.add(department)
+    try:
+        db.commit()
+        db.refresh(department)
+        return department
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to create department")
+
+
+@router.patch("/departments/{department_id}", response_model=DepartmentResponse)
+def admin_update_department(
+    department_id: int,
+    payload: DepartmentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    department = db.query(Department).filter(Department.id == department_id).first()
+    if not department:
+        raise HTTPException(status_code=404, detail="Department not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is not None:
+        name = updates["name"].strip()
+        duplicate = db.query(Department).filter(
+            Department.name.ilike(name), Department.id != department_id
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Department name already exists")
+        department.name = name
+    if "description" in updates:
+        department.description = updates["description"]
+    if "is_active" in updates and updates["is_active"] is not None:
+        department.is_active = updates["is_active"]
+        if not department.is_active:
+            # Soft-disable child teams; retain historical user assignments.
+            db.query(Team).filter(Team.department_id == department_id).update(
+                {Team.is_active: False}, synchronize_session=False
+            )
+    db.commit()
+    db.refresh(department)
+    return department
+
+
+@router.get("/departments/{department_id}/teams", response_model=list[TeamResponse])
+def admin_list_department_teams(
+    department_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    department = db.query(Department).filter(Department.id == department_id).first()
+    if not department:
+        raise HTTPException(status_code=404, detail="Department not found")
+    return db.query(Team).filter(
+        Team.department_id == department_id
+    ).order_by(Team.name.asc()).all()
+
+
+@router.post("/teams", response_model=TeamResponse, status_code=201)
+def admin_create_team(
+    payload: TeamCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    department = db.query(Department).filter(
+        Department.id == payload.department_id,
+        Department.is_active.is_(True)
+    ).first()
+    if not department:
+        raise HTTPException(status_code=400, detail="Selected department is not active")
+    name = payload.name.strip()
+    if db.query(Team).filter(
+        Team.department_id == payload.department_id,
+        Team.name.ilike(name)
+    ).first():
+        raise HTTPException(status_code=409, detail="Team already exists in this department")
+    team = Team(
+        department_id=payload.department_id,
+        name=name,
+        description=payload.description,
+        is_active=True
+    )
+    db.add(team)
+    try:
+        db.commit()
+        db.refresh(team)
+        return team
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Unable to create team")
+
+
+@router.patch("/teams/{team_id}", response_model=TeamResponse)
+def admin_update_team(
+    team_id: int,
+    payload: TeamUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("manage_departments"))
+):
+    team = db.query(Team).filter(Team.id == team_id).first()
+    if not team:
+        raise HTTPException(status_code=404, detail="Team not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is not None:
+        name = updates["name"].strip()
+        duplicate = db.query(Team).filter(
+            Team.department_id == team.department_id,
+            Team.name.ilike(name),
+            Team.id != team_id
+        ).first()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Team name already exists in this department")
+        team.name = name
+    if "description" in updates:
+        team.description = updates["description"]
+    if "is_active" in updates and updates["is_active"] is not None:
+        team.is_active = updates["is_active"]
+    db.commit()
+    db.refresh(team)
+    return team
 
 
 # Create a user directly from the Admin Panel
@@ -173,6 +422,7 @@ def create_user_by_admin(
 
     # Validate requested role
     role_name = user_data.role_name.strip().lower()
+    assert_admin_permission(current_user, "create_admin" if role_name == "admin" else "manage_users")
 
     role = db.query(Role).filter(
         Role.name == role_name
@@ -209,7 +459,8 @@ def create_user_by_admin(
         email=email,
         hashed_password=hash_password(user_data.password),
         role_id=role.id,
-        is_active=True
+        is_active=True,
+        approval_status="approved"
     )
 
     try:
@@ -224,6 +475,34 @@ def create_user_by_admin(
             status_code=500,
             detail="Unable to create user. Please try again."
         )
+
+
+@router.post("/users/{user_id}/temporary-password")
+def issue_temporary_password(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    if not bool(getattr(current_user, "is_main_super_admin", False)):
+        raise HTTPException(status_code=403, detail="Only the Main Super Admin can issue temporary passwords.")
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+    _protect_main_super_admin(target)
+
+    temporary_password = secrets.token_urlsafe(12)
+    target.hashed_password = hash_password(temporary_password)
+    target.force_password_change = True
+    target.password_reset_at = datetime.utcnow()
+    db.commit()
+
+    # The plaintext is returned once to the Main Super Admin and is never stored.
+    return {
+        "message": "Temporary password issued. The user must change it at next login.",
+        "temporary_password": temporary_password,
+        "force_password_change": True,
+    }
 
 
 # 2. Change user role
@@ -241,8 +520,15 @@ def update_user_role(
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    _protect_main_super_admin(user)
 
     new_role_name = role_data.role_name.strip().lower()
+    if new_role_name not in ["employee", "technician", "admin"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Only employee, technician and ordinary admin roles can be assigned. Super Admin privileges are managed separately by the Main Super Admin."
+        )
+    assert_admin_permission(current_user, "create_admin" if new_role_name == "admin" else "manage_users")
 
     new_role = db.query(Role).filter(
         Role.name == new_role_name
@@ -286,12 +572,13 @@ def update_user_status(
     user_id: int,
     status_data: UserStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_users"))
 ):
     user = db.query(User).filter(User.id == user_id).first()
 
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    _protect_main_super_admin(user)
 
     if user.id == current_user.id and not status_data.is_active:
         raise HTTPException(
@@ -326,7 +613,7 @@ def update_user_status(
 )
 def get_all_tickets(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_any_admin_permission("manage_tickets", "assign_tickets"))
 ):
     return db.query(Ticket).order_by(
         Ticket.created_at.desc()
@@ -340,7 +627,7 @@ def get_all_tickets(
 )
 def get_all_technicians(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_technicians"))
 ):
     technicians = db.query(User).join(Role).filter(
         Role.name == "technician",
@@ -356,7 +643,7 @@ def get_all_technicians(
 def get_ticket_assignment_recommendations(
     ticket_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("assign_tickets"))
 ):
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not ticket:
@@ -380,7 +667,7 @@ def assign_ticket(
     ticket_id: int,
     assignment: TicketAssign,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("assign_tickets"))
 ):
     # Check whether the ticket exists
     ticket = db.query(Ticket).filter(
@@ -440,7 +727,7 @@ def assign_ticket(
 def delete_user(
     user_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_users"))
 ):
     # 1. Check whether user exists
     user = db.query(User).filter(User.id == user_id).first()
@@ -450,6 +737,8 @@ def delete_user(
             status_code=404,
             detail="User not found."
         )
+
+    _protect_main_super_admin(user)
 
     # 2. Admin cannot delete their own account
     if user.id == current_user.id:
@@ -547,7 +836,7 @@ def delete_user(
 def get_admin_analytics(
     period_days: int = 30,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("view_analytics"))
 ):
     if period_days < 1 or period_days > 365:
         raise HTTPException(
@@ -900,7 +1189,7 @@ def get_admin_analytics(
 )
 def get_email_domains(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_domains"))
 ):
     return db.query(EmailDomain).order_by(
         EmailDomain.id
@@ -916,7 +1205,7 @@ def get_email_domains(
 def add_email_domain(
     domain_data: EmailDomainCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_domains"))
 ):
     existing = db.query(EmailDomain).filter(
         EmailDomain.domain == domain_data.domain
@@ -949,7 +1238,7 @@ def update_email_domain(
     domain_id: int,
     status_data: EmailDomainStatusUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_domains"))
 ):
     domain = db.query(EmailDomain).filter(
         EmailDomain.id == domain_id
@@ -974,7 +1263,7 @@ def update_email_domain(
 def delete_email_domain(
     domain_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin"))
+    current_user: User = Depends(require_admin_permission("manage_domains"))
 ):
     domain = db.query(EmailDomain).filter(
         EmailDomain.id == domain_id
@@ -995,3 +1284,167 @@ def delete_email_domain(
         "message": "Domain deleted successfully",
         "domain": deleted_domain
     }
+
+
+# ==========================================
+# PHASE 11B: MAIN SUPER ADMIN CONSOLE APIs
+# ==========================================
+
+SUPER_ADMIN_PERMISSION_CATALOG = {
+    "manage_users",
+    "create_admin",
+    "manage_approvals",
+    "manage_tickets",
+    "assign_tickets",
+    "manage_technicians",
+    "manage_departments",
+    "view_analytics",
+    "manage_domains",
+    "manage_sla",
+    "manage_admin_permissions",
+}
+
+
+@router.get("/my-access")
+def get_my_admin_access(
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Return effective permissions for the signed-in Admin account."""
+    is_main = bool(getattr(current_user, "is_main_super_admin", False))
+    is_delegated = bool(getattr(current_user, "is_delegated_super_admin", False))
+    effective_permissions = (
+        sorted(SUPER_ADMIN_PERMISSION_CATALOG)
+        if is_main
+        else sorted(set(current_user.admin_permissions or []) & SUPER_ADMIN_PERMISSION_CATALOG)
+    )
+    return {
+        "is_main_super_admin": is_main,
+        "is_delegated_super_admin": is_delegated,
+        "admin_permissions": effective_permissions,
+    }
+
+
+def _require_main_super_admin(current_user: User):
+    if not bool(getattr(current_user, "is_main_super_admin", False)):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the Main Super Admin can access this management operation.",
+        )
+
+
+def _administrator_payload(user: User):
+    return {
+        "id": user.id,
+        "full_name": user.full_name,
+        "email": user.email,
+        "role": user.role.name if user.role else None,
+        "is_active": bool(user.is_active),
+        "is_main_super_admin": bool(user.is_main_super_admin),
+        "is_delegated_super_admin": bool(user.is_delegated_super_admin),
+        "admin_permissions": user.admin_permissions or [],
+    }
+
+
+@router.get("/super-admin/administrators")
+def super_admin_list_administrators(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    is_root = bool(getattr(current_user, "is_main_super_admin", False))
+    is_delegated = bool(getattr(current_user, "is_delegated_super_admin", False))
+    if not is_root:
+        assert_admin_permission(current_user, "manage_admin_permissions")
+        if not is_delegated:
+            raise HTTPException(status_code=403, detail="Delegated administrator-permission access is required.")
+
+    query = db.query(User).join(Role).filter(Role.name == "admin")
+    if not is_root:
+        # Delegated administrators can see and manage ordinary Admins only.
+        query = query.filter(
+            User.is_main_super_admin.is_(False),
+            User.is_delegated_super_admin.is_(False),
+            User.id != current_user.id,
+        )
+    administrators = query.order_by(User.id.asc()).all()
+    return [_administrator_payload(user) for user in administrators]
+
+
+@router.patch("/super-admin/administrators/{user_id}/delegation")
+def super_admin_update_delegation(
+    user_id: int,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    _require_main_super_admin(current_user)
+    enabled = payload.get("is_delegated_super_admin")
+    if not isinstance(enabled, bool):
+        raise HTTPException(status_code=422, detail="is_delegated_super_admin must be true or false.")
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Administrator not found.")
+    _protect_main_super_admin(target)
+    if not target.role or target.role.name != "admin":
+        raise HTTPException(status_code=400, detail="Only an ordinary Admin account can be delegated.")
+    if not target.is_active:
+        raise HTTPException(status_code=400, detail="Activate the Admin account before delegating Super Admin access.")
+
+    target.is_delegated_super_admin = enabled
+    if target.admin_permissions is None:
+        target.admin_permissions = []
+
+    db.commit()
+    db.refresh(target)
+    return _administrator_payload(target)
+
+
+@router.put("/super-admin/administrators/{user_id}/permissions")
+def super_admin_update_permissions(
+    user_id: int,
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    is_root = bool(getattr(current_user, "is_main_super_admin", False))
+    is_delegated = bool(getattr(current_user, "is_delegated_super_admin", False))
+
+    if not is_root:
+        assert_admin_permission(current_user, "manage_admin_permissions")
+        if not is_delegated:
+            raise HTTPException(status_code=403, detail="Delegated administrator-permission access is required.")
+        if user_id == current_user.id:
+            raise HTTPException(status_code=403, detail="You cannot change your own permissions.")
+
+    requested = payload.get("permissions")
+    if not isinstance(requested, list) or any(not isinstance(item, str) for item in requested):
+        raise HTTPException(status_code=422, detail="permissions must be an array of permission keys.")
+
+    unknown = sorted(set(requested) - SUPER_ADMIN_PERMISSION_CATALOG)
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unsupported permissions: {', '.join(unknown)}")
+
+    if not is_root and "manage_admin_permissions" in requested:
+        raise HTTPException(status_code=403, detail="Only the Main Super Admin can grant administrator-permission management.")
+
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=404, detail="Administrator not found.")
+    _protect_main_super_admin(target)
+    if not target.role or target.role.name != "admin":
+        raise HTTPException(status_code=400, detail="Permissions can only be assigned to Admin accounts.")
+
+    if not is_root and bool(getattr(target, "is_delegated_super_admin", False)):
+        raise HTTPException(status_code=403, detail="Delegated Super Admin accounts can only be managed by the Main Super Admin.")
+
+    if is_root and "manage_admin_permissions" in requested and not bool(getattr(target, "is_delegated_super_admin", False)):
+        raise HTTPException(
+            status_code=400,
+            detail="Grant administrator-permission management only to a Delegated Super Admin account."
+        )
+
+    target.admin_permissions = sorted(set(requested))
+    db.commit()
+    db.refresh(target)
+    return _administrator_payload(target)
+

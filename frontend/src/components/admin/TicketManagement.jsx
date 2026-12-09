@@ -91,7 +91,8 @@ function TicketManagement() {
     return tickets.filter(ticket => {
       const searchable = [
         ticket.id, ticket.title, ticket.description, ticket.category,
-        ticket.priority, ticket.status, ticket.assigned_to
+        ticket.priority, ticket.status, ticket.assigned_to,
+        ticket.creator?.full_name, ticket.creator?.email
       ].join(" ").toLowerCase();
 
       const matchesSearch = searchable.includes(search.toLowerCase());
@@ -367,6 +368,21 @@ const chooseSmartRecommendation = (ticketId, technicianId, technicianName) => {
                       </div>
                       <p className="mt-1 line-clamp-2 text-sm text-slate-400">{ticket.description}</p>
                       <p className="mt-2 text-xs capitalize text-slate-500">{ticket.category}</p>
+
+                      <div className="mt-3 rounded-lg border border-slate-700/70 bg-slate-900/60 p-3">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                          Raised by
+                        </p>
+                        <p className="mt-1 flex items-center gap-2 text-sm font-medium text-slate-200">
+                          <UserRound size={14} className="shrink-0 text-violet-300" />
+                          {ticket.creator?.full_name || `Employee #${ticket.created_by}`}
+                        </p>
+                        {ticket.creator?.email && (
+                          <p className="mt-1 break-all text-xs text-slate-400">
+                            {ticket.creator.email}
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2">

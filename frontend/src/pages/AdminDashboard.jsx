@@ -19,6 +19,8 @@ import api from "../services/api";
 
 import TicketManagement from "../components/admin/TicketManagement";
 import UserManagement from "../components/admin/UserManagement";
+import EmployeeApprovals from "../components/admin/EmployeeApprovals";
+import DepartmentTeamManagement from "../components/admin/DepartmentTeamManagement";
 import DomainSettings from "../components/admin/DomainSettings";
 import Analytics from "../components/admin/Analytics";
 import AppearanceSettings from "../components/shared/AppearanceSettings";
@@ -27,9 +29,39 @@ import RoleSidebar from "../components/shared/RoleSidebar";
 import NotificationCenter from "../components/shared/NotificationCenter";
 import ProfilePanel from "../components/shared/ProfilePanel";
 import AccountSecurity from "../components/shared/AccountSecurity";
+import SuperAdminManagement from "../components/admin/SuperAdminManagement";
+
+function CrownIcon() { return <span className="text-xl" aria-hidden="true">♛</span>; }
+
+function PermissionDenied() {
+  return (
+    <div className="mx-auto max-w-xl rounded-2xl border border-rose-500/20 bg-rose-500/5 p-8 text-center">
+      <div className="text-lg font-semibold text-white">Access restricted</div>
+      <p className="mt-2 text-sm text-slate-400">The Main Super Admin has not granted your account permission to access this section.</p>
+    </div>
+  );
+}
 
 function AdminDashboard() {
   const { user, logout } = useAuth();
+
+  const hasPermission = (permission) =>
+    Boolean(user?.is_main_super_admin) ||
+    (Array.isArray(user?.admin_permissions) && user.admin_permissions.includes(permission));
+
+  const canManageTickets = hasPermission("manage_tickets");
+  const canAssignTickets = hasPermission("assign_tickets");
+  const canOpenTickets = canManageTickets || canAssignTickets;
+  const canManageUsers = hasPermission("manage_users");
+  const canCreateAdmin = hasPermission("create_admin");
+  const canOpenUsers = canManageUsers || canCreateAdmin;
+  const canManageTechnicians = hasPermission("manage_technicians");
+  const canManageApprovals = hasPermission("manage_approvals");
+  const canManageDepartments = hasPermission("manage_departments");
+  const canViewAnalytics = hasPermission("view_analytics");
+  const canManageDomains = hasPermission("manage_domains");
+  const canManageAdminPermissions = hasPermission("manage_admin_permissions");
+  const canOpenSuperAdminManagement = Boolean(user?.is_main_super_admin || (user?.is_delegated_super_admin && canManageAdminPermissions));
 
   const [activeTab, setActiveTab] = useState("Overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -49,33 +81,25 @@ function AdminDashboard() {
     setError("");
 
     try {
-      const [
-        ticketResponse,
-        userResponse,
-        technicianResponse
-      ] = await Promise.all([
-        api.get("/admin/tickets"),
-        api.get("/admin/users"),
-        api.get("/admin/technicians")
+      const [ticketResponse, userResponse, technicianResponse] = await Promise.all([
+        canOpenTickets ? api.get("/admin/tickets") : Promise.resolve({ data: [] }),
+        canOpenUsers ? api.get("/admin/users") : Promise.resolve({ data: [] }),
+        canManageTechnicians ? api.get("/admin/technicians") : Promise.resolve({ data: [] }),
       ]);
 
-      setTickets(ticketResponse.data);
-      setUsers(userResponse.data);
-      setTechnicians(technicianResponse.data);
-
+      setTickets(Array.isArray(ticketResponse.data) ? ticketResponse.data : []);
+      setUsers(Array.isArray(userResponse.data) ? userResponse.data : []);
+      setTechnicians(Array.isArray(technicianResponse.data) ? technicianResponse.data : []);
     } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-        "Unable to load dashboard data."
-      );
+      setError(err.response?.data?.detail || "Unable to load dashboard data.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
-  }, []);
+    if (!user?.force_password_change) fetchDashboardData();
+  }, [user?.id, user?.admin_permissions, user?.force_password_change]);
 
   // Ticket statistics
   const openTickets = tickets.filter(
@@ -91,35 +115,24 @@ function AdminDashboard() {
   ).length;
 
   const stats = [
-    {
-      label: "Total Tickets",
-      value: tickets.length,
-      icon: Ticket,
-      color: "text-violet-400",
-      bg: "bg-violet-500/10"
-    },
-    {
-      label: "Total Users",
-      value: users.length,
-      icon: Users,
-      color: "text-blue-400",
-      bg: "bg-blue-500/10"
-    },
-    {
-      label: "Active Technicians",
-      value: technicians.length,
-      icon: Wrench,
-      color: "text-emerald-400",
-      bg: "bg-emerald-500/10"
-    },
-    {
-      label: "Open Tickets",
-      value: openTickets,
-      icon: Ticket,
-      color: "text-amber-400",
-      bg: "bg-amber-500/10"
-    }
+    ...(canManageTickets ? [{
+      label: "Total Tickets", value: tickets.length, icon: Ticket,
+      color: "text-violet-400", bg: "bg-violet-500/10"
+    }, {
+      label: "Open Tickets", value: openTickets, icon: Ticket,
+      color: "text-amber-400", bg: "bg-amber-500/10"
+    }] : []),
+    ...(canManageUsers ? [{
+      label: "Total Users", value: users.length, icon: Users,
+      color: "text-blue-400", bg: "bg-blue-500/10"
+    }] : []),
+    ...(canManageTechnicians ? [{
+      label: "Active Technicians", value: technicians.length, icon: Wrench,
+      color: "text-emerald-400", bg: "bg-emerald-500/10"
+    }] : []),
   ];
+
+  if (user?.force_password_change) return <div className="flex min-h-screen items-center justify-center bg-[#080D19] p-5 text-white"><div className="w-full max-w-3xl rounded-2xl border border-amber-500/20 bg-[#111B2E] p-6"><AccountSecurity /></div></div>;
 
   return (
     <div className="flex min-h-screen bg-[#080D19] text-white">
@@ -174,7 +187,7 @@ function AdminDashboard() {
               </p>
 
               <p className="text-xs text-slate-500">
-                Administrator
+                {user?.is_main_super_admin ? "Main Super Admin · Root Owner" : user?.is_delegated_super_admin ? "Delegated Super Admin" : "Administrator"}
               </p>
             </div>
 
@@ -206,6 +219,12 @@ function AdminDashboard() {
                   <p className="mt-2 text-sm text-slate-400">
                     Here's what's happening across your IT support system.
                   </p>
+                  {user?.is_main_super_admin && (
+                    <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-400/20 bg-amber-400/5 p-4">
+                      <CrownIcon />
+                      <div><p className="font-semibold text-amber-200">Main Super Admin · Root Owner</p><p className="mt-1 text-sm text-slate-400">You have full platform ownership. Manage delegated administrators and their permissions from Super Admin Management.</p></div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Statistics */}
@@ -318,14 +337,26 @@ function AdminDashboard() {
 
           {/* Ticket Management */}
           {activeTab === "Tickets" && (
-            <TicketManagement />
+            canOpenTickets ? <TicketManagement /> : <PermissionDenied />
           )}
 
-          {/* Users */}
-          {activeTab === "Users" && <UserManagement />}
+          {/* User management */}
+          {activeTab === "Users" && (canOpenUsers ? <UserManagement /> : <PermissionDenied />)}
+
+          {activeTab === "Super Admin Management" && canOpenSuperAdminManagement && (
+            <SuperAdminManagement />
+          )}
+          {activeTab === "Super Admin Management" && !canOpenSuperAdminManagement && <PermissionDenied />}
+
+          {/* Employee approval queue */}
+          {activeTab === "Employee Approvals" && (canManageApprovals ? <EmployeeApprovals /> : <PermissionDenied />)}
+
+          {/* Department and team configuration */}
+          {activeTab === "Departments & Teams" && (canManageDepartments ? <DepartmentTeamManagement /> : <PermissionDenied />)}
 
           {/* Technicians */}
-          {activeTab === "Technicians" && (
+          {activeTab === "Technicians" && !canManageTechnicians && <PermissionDenied />}
+          {activeTab === "Technicians" && canManageTechnicians && (
             <section>
               <h2 className="text-xl font-bold">
                 Technician Management
@@ -369,7 +400,7 @@ function AdminDashboard() {
           )}
 
           {/* Analytics */}
-          {activeTab === "Analytics" && <Analytics />}
+          {activeTab === "Analytics" && (canViewAnalytics ? <Analytics /> : <PermissionDenied />)}
 
           {activeTab === "Notifications" && <NotificationCenter />}
           {activeTab === "Profile" && <ProfilePanel user={user} />}
@@ -383,7 +414,7 @@ function AdminDashboard() {
                 <p className="muted-text mt-1 text-sm">Personalize the appearance of your helpdesk workspace.</p>
               </div>
               <AppearanceSettings />
-              <DomainSettings />
+              {canManageDomains && <DomainSettings />}
               <section className="surface-card rounded-2xl border p-5 sm:p-6">
                 <h3 className="font-semibold">Account & security</h3>
                 <p className="muted-text mt-1 text-sm">Signed in as {user?.email}. User access and approved email domains are managed from the Users and Domain Settings area.</p>

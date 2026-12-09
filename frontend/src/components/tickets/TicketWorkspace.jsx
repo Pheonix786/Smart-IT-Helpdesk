@@ -9,6 +9,7 @@ function TicketWorkspace({ role, tickets, loading, error, onRefresh, view = "all
   const [form, setForm] = useState(initialForm);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState("");
+  const [createdTicket, setCreatedTicket] = useState(null);
   const [aiPredicting, setAiPredicting] = useState(false);
   const [aiSuggestion, setAiSuggestion] = useState(null);
   const [aiError, setAiError] = useState("");
@@ -51,11 +52,17 @@ function TicketWorkspace({ role, tickets, loading, error, onRefresh, view = "all
     setCreating(true);
     setFormError("");
     try {
-      await api.post("/tickets/", form);
+      const response = await api.post("/tickets/", form);
+      setCreatedTicket(response.data);
       setForm(initialForm);
       setAiSuggestion(null);
       setAiError("");
-      await onRefresh();
+      // Ticket creation has succeeded even if refreshing the list later fails.
+      try {
+        await onRefresh();
+      } catch {
+        // Keep the success confirmation visible; the user can refresh the list.
+      }
     } catch (err) {
       setFormError(err.response?.data?.detail || "Ticket could not be created.");
     } finally {
@@ -111,6 +118,45 @@ function TicketWorkspace({ role, tickets, loading, error, onRefresh, view = "all
 
   return (
     <div className="space-y-6">
+
+      {createdTicket && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ticket-created-title"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-emerald-500/30 bg-[#111B2E] p-6 shadow-2xl">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/15">
+              <CheckCircle2 className="text-emerald-400" size={30} />
+            </div>
+            <h3 id="ticket-created-title" className="mt-4 text-center text-xl font-bold text-white">
+              Ticket Created Successfully!
+            </h3>
+            <p className="mt-2 text-center text-sm text-slate-400">
+              Your IT support request has been submitted.
+            </p>
+            <div className="mt-5 rounded-xl border border-slate-700 bg-slate-900/70 p-4 text-center">
+              <p className="text-xs uppercase tracking-wide text-slate-500">Ticket ID</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-300">
+                #{createdTicket.id}
+              </p>
+              <p className="mt-2 text-sm capitalize text-slate-300">
+                Status: {createdTicket.status?.replaceAll("_", " ") || "Open"}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCreatedTicket(null)}
+              className="mt-5 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-500"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+
       {role === "employee" && view !== "list" && (
         <section className="rounded-2xl border border-slate-800 bg-[#111B2E] p-5">
           <div className="mb-4 flex items-center gap-2">

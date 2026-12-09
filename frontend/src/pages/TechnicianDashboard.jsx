@@ -36,7 +36,7 @@ function TechnicianDashboard() {
     } catch (err) { setError(err.response?.data?.detail || "Unable to load your technician work queue."); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { fetchDashboard(); }, [fetchDashboard]);
+  useEffect(() => { if (!user?.force_password_change) fetchDashboard(); }, [fetchDashboard, user?.force_password_change]);
 
   const counts = useMemo(() => ({
     total: tickets.length,
@@ -52,6 +52,8 @@ function TechnicianDashboard() {
       .sort((a,b) => { const rank=(priorityRank[a.priority] ?? 9)-(priorityRank[b.priority] ?? 9); return rank || new Date(b.created_at || 0)-new Date(a.created_at || 0); });
   }, [tickets, search, statusFilter]);
 
+  if (user?.force_password_change) return <div className="flex min-h-screen items-center justify-center bg-[#080D19] p-5 text-white"><div className="w-full max-w-3xl rounded-2xl border border-amber-500/20 bg-[#111B2E] p-6"><AccountSecurity /></div></div>;
+
   return <div className="flex min-h-screen bg-[#080D19] text-white">
     <RoleSidebar role="technician" active={activeTab} onNavigate={setActiveTab} user={user} logout={logout} collapsed={sidebarCollapsed} onToggleCollapse={() => setSidebarCollapsed(v => !v)} mobileOpen={mobileSidebarOpen} onMobileClose={() => setMobileSidebarOpen(false)}/>
     <main className="min-w-0 flex-1">
@@ -62,7 +64,19 @@ function TechnicianDashboard() {
       <div className="mx-auto max-w-7xl space-y-7 p-4 sm:p-6 lg:p-8">
         {error && <div className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300"><AlertCircle size={18}/>{error}<button onClick={fetchDashboard} className="ml-auto underline">Retry</button></div>}
         {activeTab === "Overview" && <>
-          <div><p className="text-sm font-medium text-cyan-400">Welcome back</p><h2 className="mt-1 text-2xl font-bold">{user?.full_name || "Technician"}</h2><p className="mt-1 text-sm text-slate-400">Here is your current workload and ticket status.</p></div>
+          <div>
+            <p className="text-sm font-medium text-cyan-400">Welcome back</p>
+            <h2 className="mt-1 text-2xl font-bold">{user?.full_name || "Technician"}</h2>
+            <p className="mt-1 text-sm text-slate-400">Here is your current workload and ticket status.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#111B2E] px-3 py-2 text-xs text-slate-300">
+                <span className="text-cyan-400">Department:</span> {user?.department_name || "Not assigned"}
+              </span>
+              <span className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#111B2E] px-3 py-2 text-xs text-slate-300">
+                <span className="text-cyan-400">Team:</span> {user?.team_name || "Not assigned"}
+              </span>
+            </div>
+          </div>
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><StatCard label="Total assigned" value={stats.total_tickets ?? counts.total} icon={Ticket} accent="bg-violet-500/10 text-violet-300"/><StatCard label="New / Open" value={stats.open_tickets ?? counts.open} icon={ListTodo} accent="bg-blue-500/10 text-blue-300"/><StatCard label="In progress" value={stats.in_progress_tickets ?? counts.inProgress} icon={TrendingUp} accent="bg-cyan-500/10 text-cyan-300"/><StatCard label="On hold" value={counts.onHold} icon={Clock3} accent="bg-amber-500/10 text-amber-300"/><StatCard label="Resolved / Closed" value={counts.resolved || stats.resolved_tickets || 0} icon={CheckCircle2} accent="bg-emerald-500/10 text-emerald-300"/></section>
           <section className="rounded-2xl border border-slate-800 bg-[#111B2E] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Your work queue</h3><p className="mt-1 text-sm text-slate-400">Critical and high-priority tickets are shown first in the queue.</p></div><button type="button" onClick={() => setActiveTab("Work Queue")} className="rounded-xl bg-violet-600 px-4 py-3 text-sm font-semibold hover:bg-violet-500">Open Work Queue</button></div></section>
           <div className="rounded-2xl border border-slate-800 bg-[#111B2E] p-5"><h3 className="font-semibold">Recent assigned tickets</h3><div className="mt-4 space-y-3">{tickets.slice(0,5).map(ticket => <div key={ticket.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3"><div><p className="text-sm font-medium">{ticket.title}</p><p className="mt-1 text-xs text-slate-500">Ticket #{ticket.id} · {ticket.category}</p></div><span className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs capitalize text-slate-300">{ticket.status?.replaceAll("_"," ")}</span></div>)}{!loading && tickets.length===0 && <p className="py-4 text-sm text-slate-500">No tickets assigned yet.</p>}</div></div>

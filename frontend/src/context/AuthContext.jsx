@@ -14,6 +14,33 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
+  const completeForcedPasswordChange = async () => {
+    const response = await api.get("/users/me");
+    const enrichedProfile = await enrichProfileWithAdminAccess(response.data);
+    setUser(enrichedProfile);
+    return enrichedProfile;
+  };
+
+  const enrichProfileWithAdminAccess = async (profile) => {
+    const roleName = typeof profile?.role === "string"
+      ? profile.role.toLowerCase()
+      : (profile?.role?.name || profile?.role_name || "").toLowerCase();
+    if (roleName !== "admin" && !profile?.is_main_super_admin && !profile?.is_delegated_super_admin) {
+      return profile;
+    }
+
+    try {
+      const accessResponse = await api.get("/admin/my-access");
+      return { ...profile, ...accessResponse.data };
+    } catch {
+      // Fail closed for delegated administrators if access details cannot be loaded.
+      if (profile?.is_delegated_super_admin) {
+        return { ...profile, admin_permissions: [] };
+      }
+      return profile;
+    }
+  };
+
   // Restore login session when the page refreshes
   useEffect(() => {
     const restoreSession = async () => {
@@ -26,7 +53,8 @@ export function AuthProvider({ children }) {
 
       try {
         const response = await api.get("/users/me");
-        setUser(response.data);
+        const enrichedProfile = await enrichProfileWithAdminAccess(response.data);
+        setUser(enrichedProfile);
       } catch (error) {
         sessionStorage.removeItem("access_token");
         setUser(null);
@@ -48,8 +76,9 @@ export function AuthProvider({ children }) {
 
     try {
       const profile = await api.get("/users/me");
-      setUser(profile.data);
-      return profile.data;
+      const enrichedProfile = await enrichProfileWithAdminAccess(profile.data);
+      setUser(enrichedProfile);
+      return enrichedProfile;
     } catch (error) {
       sessionStorage.removeItem("access_token");
       setUser(null);
@@ -65,7 +94,7 @@ export function AuthProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout }}
+      value={{ user, loading, login, logout, completeForcedPasswordChange }}
     >
       {children}
     </AuthContext.Provider>

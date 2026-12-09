@@ -5,6 +5,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+# Employee details included in ticket response
+class TicketCreatorResponse(BaseModel):
+    id: int
+    full_name: str
+    email: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 # Technician details included in ticket response
 class TicketTechnicianResponse(BaseModel):
     id: int
@@ -67,6 +76,9 @@ class TicketResponse(BaseModel):
 
     created_by: int
     assigned_to: int | None
+
+    # Employee who raised the ticket
+    creator: TicketCreatorResponse | None = None
 
     # Actual assigned technician details
     technician: TicketTechnicianResponse | None = None

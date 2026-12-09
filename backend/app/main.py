@@ -1,4 +1,3 @@
-
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -10,6 +9,10 @@ from app.routers.admin import router as admin_router
 from app.routers.tickets import router as tickets_router
 from app.routers.notifications import router as notifications_router
 
+# Import Phase 10 models so SQLAlchemy can resolve User relationships at startup.
+from app.models.department import Department
+from app.models.team import Team
+
 from app.services.sla_monitor import (
     start_sla_monitor,
     stop_sla_monitor
@@ -18,17 +21,14 @@ from app.services.sla_monitor import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-
     # Start automatic SLA monitoring
     start_sla_monitor()
-
     print("[Smart IT Helpdesk] SLA Monitor Started")
 
     yield
 
     # Stop monitoring during application shutdown
     stop_sla_monitor()
-
     print("[Smart IT Helpdesk] SLA Monitor Stopped")
 
 
@@ -64,7 +64,6 @@ app.include_router(notifications_router)
 # Home API
 @app.get("/")
 def home():
-
     return {
         "message": "Smart IT Helpdesk API is running",
         "status": "Healthy",

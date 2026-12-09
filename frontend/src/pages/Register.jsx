@@ -1,5 +1,5 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Headset, Eye, EyeOff, UserPlus } from "lucide-react";
 
@@ -15,18 +15,63 @@ function Register() {
     email: "",
     password: "",
     confirm_password: "",
+    department_id: "",
+    team_id: "",
   });
+
+  const [departments, setDepartments] = useState([]);
+  const [teams, setTeams] = useState([]);
+  const [loadingDepartments, setLoadingDepartments] = useState(true);
+  const [loadingTeams, setLoadingTeams] = useState(false);
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value,
-    });
+  useEffect(() => {
+    const loadDepartments = async () => {
+      try {
+        const response = await api.get("/auth/departments");
+        setDepartments(response.data || []);
+      } catch (err) {
+        setError(
+          err.response?.data?.detail ||
+            "Unable to load departments. Please refresh the page."
+        );
+      } finally {
+        setLoadingDepartments(false);
+      }
+    };
+
+    loadDepartments();
+  }, []);
+
+  const handleChange = async (e) => {
+    const { name, value } = e.target;
+
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+      ...(name === "department_id" ? { team_id: "" } : {}),
+    }));
+
+    if (name === "department_id") {
+      setTeams([]);
+      if (!value) return;
+
+      try {
+        setLoadingTeams(true);
+        const response = await api.get(`/auth/departments/${value}/teams`);
+        setTeams(response.data || []);
+      } catch (err) {
+        setError(
+          err.response?.data?.detail || "Unable to load teams for this department."
+        );
+      } finally {
+        setLoadingTeams(false);
+      }
+    }
   };
 
   const handleRegister = async (e) => {
@@ -44,6 +89,11 @@ function Register() {
       return;
     }
 
+    if (!form.department_id || !form.team_id) {
+      setError("Please select both your department and team.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -51,15 +101,13 @@ function Register() {
         full_name: form.full_name.trim(),
         email: form.email.trim().toLowerCase(),
         password: form.password,
+        department_id: Number(form.department_id),
+        team_id: Number(form.team_id),
       });
 
-      setSuccess("Account created successfully! Redirecting to login...");
-
-      setTimeout(() => {
-        navigate("/login", {
-          state: { registered: true },
-        });
-      }, 1200);
+      setSuccess(
+        "Registration submitted successfully! Your account is pending administrator approval. You can sign in after it is approved."
+      );
 
     } catch (err) {
       const detail = err.response?.data?.detail;
@@ -150,6 +198,66 @@ function Register() {
 
           <div>
             <label className="mb-2 block text-sm text-slate-300">
+              Department
+            </label>
+            <select
+              name="department_id"
+              value={form.department_id}
+              onChange={handleChange}
+              required
+              disabled={loadingDepartments || departments.length === 0}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-violet-500 disabled:opacity-60"
+            >
+              <option value="">
+                {loadingDepartments ? "Loading departments..." : "Select your department"}
+              </option>
+              {departments.map((department) => (
+                <option key={department.id} value={department.id}>
+                  {department.name}
+                </option>
+              ))}
+            </select>
+            {!loadingDepartments && departments.length === 0 && (
+              <p className="mt-2 text-xs text-amber-400">
+                No active departments are available. Please contact the administrator.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm text-slate-300">
+              Team
+            </label>
+            <select
+              name="team_id"
+              value={form.team_id}
+              onChange={handleChange}
+              required
+              disabled={!form.department_id || loadingTeams || teams.length === 0}
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-violet-500 disabled:opacity-60"
+            >
+              <option value="">
+                {!form.department_id
+                  ? "Select a department first"
+                  : loadingTeams
+                    ? "Loading teams..."
+                    : "Select your team"}
+              </option>
+              {teams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+            {form.department_id && !loadingTeams && teams.length === 0 && (
+              <p className="mt-2 text-xs text-amber-400">
+                No active teams are available for this department.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm text-slate-300">
               Password
             </label>
 
@@ -196,13 +304,21 @@ function Register() {
           </div>
 
           <p className="text-xs text-slate-500">
-            New registrations receive the Employee role. Your email domain
-            must be enabled by the administrator.
+            New registrations receive the Employee role and require administrator
+            approval. Your email domain must be enabled by the administrator.
+            If your previous application was rejected, use the same email and password
+            to correct your details and resubmit.
           </p>
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              loadingDepartments ||
+              departments.length === 0 ||
+              !form.department_id ||
+              !form.team_id
+            }
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-violet-600 py-3 font-semibold text-white transition hover:bg-violet-500 disabled:opacity-50"
           >
             <UserPlus size={18} />

@@ -1,7 +1,6 @@
 
 from datetime import datetime, timezone, timedelta
 
-from app.models.sla_policy import SLAPolicy
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -9,13 +8,15 @@ from sqlalchemy import or_
 from app.core.dependencies import (
     get_db,
     get_current_user,
-    require_roles
+    require_roles,
+    has_admin_permission,
 )
 
 from app.models.user import User
 from app.models.ticket import Ticket
 from app.models.comment import Comment
 from app.models.ticket_history import TicketHistory
+from app.models.sla_policy import SLAPolicy
 from app.models.role import Role
 from app.services.notification_service import notify_users
 
@@ -24,26 +25,18 @@ from app.schemas.ticket import (
     TicketAssign,
     TicketStatusUpdate,
     TicketResponse,
-    TicketAIPredictRequest
+    TicketAIPredictRequest,
 )
-
 from app.schemas.comment import (
     CommentCreate,
-    CommentResponse
+    CommentResponse,
 )
-
-from app.schemas.ticket_history import (
-    TicketHistoryResponse
-)
-
+from app.schemas.ticket_history import TicketHistoryResponse
 
 router = APIRouter(
     prefix="/tickets",
-    tags=["Tickets"]
+    tags=["Tickets"],
 )
-from app.models.role import Role
-from app.services.notification_service import notify_users
-
 
 # Shared role-aware ticket access check
 
@@ -55,7 +48,12 @@ def ensure_ticket_access(ticket: Ticket, current_user: User):
     elif role == "technician":
         allowed = ticket.assigned_to == current_user.id or ticket.created_by == current_user.id
     elif role == "admin":
-        allowed = True
+        allowed = (
+            bool(getattr(current_user, "is_main_super_admin", False))
+            or not bool(getattr(current_user, "is_delegated_super_admin", False))
+            or has_admin_permission(current_user, "manage_tickets")
+            or has_admin_permission(current_user, "assign_tickets")
+        )
     else:
         allowed = False
     if not allowed:
@@ -536,7 +534,17 @@ def update_ticket_status(
         ensure_ticket_access(ticket, current_user)
         if old_status != "resolved" or new_status not in {"closed", "in_progress"}:
             raise HTTPException(status_code=403, detail="Employees can only confirm a resolved ticket or reopen it")
-    elif role != "admin":
+    elif role == "admin":
+        if not (
+            bool(getattr(current_user, "is_main_super_admin", False))
+            or not bool(getattr(current_user, "is_delegated_super_admin", False))
+            or has_admin_permission(current_user, "manage_tickets")
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have the required permission: manage_tickets"
+            )
+    else:
         raise HTTPException(status_code=403, detail="Access denied")
 
    
