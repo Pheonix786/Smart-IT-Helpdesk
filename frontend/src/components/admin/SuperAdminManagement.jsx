@@ -12,6 +12,7 @@ const PERMISSION_GROUPS = [
     ["create_admin", "Create ordinary Admins", "Create Admin accounts; never create Super Admins"],
     ["manage_admin_permissions", "Manage Admin permissions", "Manage permissions for ordinary Admin accounts; cannot manage delegated or root accounts"],
     ["manage_approvals", "Employee approvals", "Approve or reject employee registrations"],
+    ["manage_knowledge_base", "Manage Knowledge Base", "Create, edit, publish and archive troubleshooting guides"],
   ]},
   { title: "Helpdesk operations", items: [
     ["manage_tickets", "Manage tickets", "View and update tickets"],

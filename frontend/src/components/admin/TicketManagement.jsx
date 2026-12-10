@@ -12,7 +12,8 @@ import {
   Activity,
   Sparkles,
   BrainCircuit,
-  BriefcaseBusiness
+  BriefcaseBusiness,
+  X
 } from "lucide-react";
 
 import api from "../../services/api";
@@ -35,6 +36,7 @@ function TicketManagement() {
   const [success, setSuccess] = useState("");
   const [smartRecommendations, setSmartRecommendations] = useState({});
   const [routingId, setRoutingId] = useState(null);
+  const [selectedDescription, setSelectedDescription] = useState(null);
 
   const fetchData = async () => {
     setLoading(true);
@@ -237,6 +239,47 @@ const chooseSmartRecommendation = (ticketId, technicianId, technicianName) => {
         </button>
       </header>
 
+      {selectedDescription && (
+        <div
+          className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-950/85 p-3 sm:p-5"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-ticket-description-title"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) setSelectedDescription(null);
+          }}
+        >
+          <section className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-violet-500/30 bg-[#111B2E] shadow-2xl">
+            <header className="flex items-center justify-between gap-3 border-b border-slate-700 px-4 py-4 sm:px-5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-violet-300">Ticket #{selectedDescription.ticketId}</p>
+                <h3 id="admin-ticket-description-title" className="mt-1 truncate font-semibold text-white">{selectedDescription.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDescription(null)}
+                aria-label="Close full description"
+                className="shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X size={19}/>
+              </button>
+            </header>
+            <div className="overflow-y-auto px-4 py-5 sm:px-6">
+              <div className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-200">{selectedDescription.description}</div>
+            </div>
+            <footer className="border-t border-slate-700 p-3 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setSelectedDescription(null)}
+                className="w-full rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-violet-500"
+              >
+                Close
+              </button>
+            </footer>
+          </section>
+        </div>
+      )}
+
       {error && (
         <div role="alert" className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
           <AlertCircle size={18} className="mt-0.5 shrink-0" /> {error}
@@ -366,7 +409,20 @@ const chooseSmartRecommendation = (ticketId, technicianId, technicianName) => {
                         <h5 className="font-semibold">{ticket.title}</h5>
                         <span className="text-xs text-slate-500">#{ticket.id}</span>
                       </div>
-                      <p className="mt-1 line-clamp-2 text-sm text-slate-400">{ticket.description}</p>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDescription({
+                          title: ticket.title,
+                          ticketId: ticket.id,
+                          description: ticket.description || "No description provided."
+                        })}
+                        className="mt-1 block w-full rounded-md text-left text-sm text-slate-400 transition hover:text-white focus:outline-none focus:ring-2 focus:ring-violet-500/70"
+                        aria-label={`View full description for ticket ${ticket.id}`}
+                        title="Click to view full description"
+                      >
+                        <span className="line-clamp-2 whitespace-pre-wrap break-words">{ticket.description || "No description provided."}</span>
+                        <span className="mt-1 inline-block text-xs font-medium text-violet-300">View full description</span>
+                      </button>
                       <p className="mt-2 text-xs capitalize text-slate-500">{ticket.category}</p>
 
                       <div className="mt-3 rounded-lg border border-slate-700/70 bg-slate-900/60 p-3">

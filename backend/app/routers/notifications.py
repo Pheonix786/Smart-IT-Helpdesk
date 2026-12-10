@@ -68,3 +68,39 @@ def mark_as_read(
         db.commit()
         db.refresh(notification)
     return notification
+
+
+
+@router.delete("/{notification_id}")
+def delete_notification(
+    notification_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete only the notification owned by the signed-in user."""
+    notification = db.query(Notification).filter(
+        Notification.id == notification_id,
+        Notification.user_id == current_user.id,
+    ).first()
+    if not notification:
+        raise HTTPException(status_code=404, detail="Notification not found")
+
+    db.delete(notification)
+    db.commit()
+    return {"message": "Notification deleted successfully", "id": notification_id}
+
+
+@router.delete("")
+def delete_all_notifications(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete all notifications belonging only to the signed-in user."""
+    deleted_count = db.query(Notification).filter(
+        Notification.user_id == current_user.id,
+    ).delete(synchronize_session=False)
+    db.commit()
+    return {
+        "message": "All notifications deleted successfully",
+        "deleted_count": deleted_count,
+    }

@@ -9,6 +9,7 @@ import RoleSidebar from "../components/shared/RoleSidebar";
 import NotificationCenter from "../components/shared/NotificationCenter";
 import ProfilePanel from "../components/shared/ProfilePanel";
 import AccountSecurity from "../components/shared/AccountSecurity";
+import KnowledgeBase from "../components/shared/KnowledgeBase";
 
 function EmployeeDashboard() {
   const { user, logout } = useAuth();
@@ -70,6 +71,7 @@ function EmployeeDashboard() {
         </>}
         {activeTab === "Create Ticket" && <TicketWorkspace role="employee" tickets={[]} loading={false} error="" onRefresh={fetchTickets} view="create"/>}
         {activeTab === "My Tickets" && <TicketWorkspace role="employee" tickets={tickets} loading={loading} error={error} onRefresh={fetchTickets} view="list"/>}
+        {activeTab === "Knowledge Base" && <KnowledgeBase/>}
         {activeTab === "Notifications" && <NotificationCenter/>}
         {activeTab === "Profile" && <ProfilePanel user={user}/>}
         {activeTab === "Settings" && <section className="mx-auto max-w-3xl space-y-5"><div><h2 className="text-2xl font-bold">Settings</h2><p className="mt-1 text-sm text-slate-400">Personalize your helpdesk workspace.</p></div><AppearanceSettings/></section>}

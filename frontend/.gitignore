@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local testing and database seeding scripts
+/backend/scripts/seed_knowledge_base.py
+/backend/test_gemini_connection.py
+/backend/test_groq_connection.py

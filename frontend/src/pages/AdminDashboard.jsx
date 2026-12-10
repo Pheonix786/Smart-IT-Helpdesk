@@ -30,6 +30,8 @@ import NotificationCenter from "../components/shared/NotificationCenter";
 import ProfilePanel from "../components/shared/ProfilePanel";
 import AccountSecurity from "../components/shared/AccountSecurity";
 import SuperAdminManagement from "../components/admin/SuperAdminManagement";
+import AlertManagement from "../components/admin/AlertManagement";
+import KnowledgeBase from "../components/shared/KnowledgeBase";
 
 function CrownIcon() { return <span className="text-xl" aria-hidden="true">♛</span>; }
 
@@ -61,6 +63,8 @@ function AdminDashboard() {
   const canViewAnalytics = hasPermission("view_analytics");
   const canManageDomains = hasPermission("manage_domains");
   const canManageAdminPermissions = hasPermission("manage_admin_permissions");
+  const canSendAlerts = hasPermission("send_alerts");
+  const canManageKnowledgeBase = hasPermission("manage_knowledge_base");
   const canOpenSuperAdminManagement = Boolean(user?.is_main_super_admin || (user?.is_delegated_super_admin && canManageAdminPermissions));
 
   const [activeTab, setActiveTab] = useState("Overview");
@@ -402,7 +406,9 @@ function AdminDashboard() {
           {/* Analytics */}
           {activeTab === "Analytics" && (canViewAnalytics ? <Analytics /> : <PermissionDenied />)}
 
+          {activeTab === "Knowledge Base" && (canManageKnowledgeBase ? <KnowledgeBase canManage /> : <PermissionDenied />)}
           {activeTab === "Notifications" && <NotificationCenter />}
+          {activeTab === "Send Alerts" && (canSendAlerts ? <AlertManagement /> : <PermissionDenied />)}
           {activeTab === "Profile" && <ProfilePanel user={user} />}
           {activeTab === "Account & Security" && <AccountSecurity />}
 

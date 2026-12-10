@@ -9,6 +9,7 @@ import RoleSidebar from "../components/shared/RoleSidebar";
 import NotificationCenter from "../components/shared/NotificationCenter";
 import ProfilePanel from "../components/shared/ProfilePanel";
 import AccountSecurity from "../components/shared/AccountSecurity";
+import KnowledgeBase from "../components/shared/KnowledgeBase";
 
 const priorityRank = { critical: 0, high: 1, medium: 2, low: 3 };
 function StatCard({ label, value, icon: Icon, accent }) {
@@ -88,6 +89,7 @@ function TechnicianDashboard() {
           </section>
           <TicketWorkspace role="technician" tickets={visibleTickets} loading={loading} error="" onRefresh={fetchDashboard} view="list"/>
         </>}
+        {activeTab === "Knowledge Base" && <KnowledgeBase/>}
         {activeTab === "Notifications" && <NotificationCenter/>}
         {activeTab === "Profile" && <ProfilePanel user={user}/>}
         {activeTab === "Settings" && <section className="mx-auto max-w-3xl space-y-5"><div><h2 className="text-2xl font-bold">Settings</h2><p className="mt-1 text-sm text-slate-400">Personalize your technician workspace.</p></div><AppearanceSettings/></section>}

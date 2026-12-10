@@ -7,3 +7,5 @@ from app.models.email_domain import EmailDomain
 from app.models.sla_policy import SLAPolicy
 from app.models.notification import Notification
 from app.models.technician_skill import TechnicianSkill
+from app.models.department import Department
+from app.models.team import Team

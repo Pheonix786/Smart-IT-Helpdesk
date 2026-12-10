@@ -50,3 +50,7 @@ backend/reset_admin_password.py
 
 # Keep only the active trained model
 !/ml-model-v3-1/models/category_model_v3_1.joblib
+# Local testing and database seeding scripts
+/backend/scripts/seed_knowledge_base.py
+/backend/test_gemini_connection.py
+/backend/test_groq_connection.py

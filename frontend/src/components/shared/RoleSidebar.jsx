@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Ticket, PlusCircle, ClipboardList, Bell, UserRound,
   Settings, ShieldCheck, Users, Wrench, BarChart3, LogOut, PanelLeftClose,
   UserCheck, Building2, ShieldCheck as SuperAdminIcon,
-  PanelLeftOpen, X, Headset
+  PanelLeftOpen, X, Headset, Megaphone, BookOpen
 } from "lucide-react";
 import api from "../../services/api";
 
@@ -14,19 +14,19 @@ const NAVIGATION = {
     { label: "Employee Approvals", icon: UserCheck },
     { label: "Departments & Teams", icon: Building2 },
     { label: "Technicians", icon: Wrench },
-    { label: "Analytics", icon: BarChart3 }, { label: "Notifications", icon: Bell },
+    { label: "Analytics", icon: BarChart3 }, { label: "Knowledge Base", icon: BookOpen }, { label: "Send Alerts", icon: Megaphone }, { label: "Notifications", icon: Bell },
     { label: "Profile", icon: UserRound }, { label: "Settings", icon: Settings },
     { label: "Account & Security", icon: ShieldCheck },
   ],
   employee: [
     { label: "Overview", icon: LayoutDashboard }, { label: "Create Ticket", icon: PlusCircle },
-    { label: "My Tickets", icon: ClipboardList }, { label: "Notifications", icon: Bell },
+    { label: "My Tickets", icon: ClipboardList }, { label: "Knowledge Base", icon: BookOpen }, { label: "Notifications", icon: Bell },
     { label: "Profile", icon: UserRound }, { label: "Settings", icon: Settings },
     { label: "Account & Security", icon: ShieldCheck },
   ],
   technician: [
     { label: "Overview", icon: LayoutDashboard }, { label: "Work Queue", icon: ClipboardList },
-    { label: "Notifications", icon: Bell }, { label: "Profile", icon: UserRound },
+    { label: "Knowledge Base", icon: BookOpen }, { label: "Notifications", icon: Bell }, { label: "Profile", icon: UserRound },
     { label: "Settings", icon: Settings }, { label: "Account & Security", icon: ShieldCheck },
   ],
 };
@@ -45,6 +45,8 @@ export default function RoleSidebar({ role, active, onNavigate, user, logout, co
     "Departments & Teams": "manage_departments",
     "Technicians": "manage_technicians",
     "Analytics": "view_analytics",
+    "Send Alerts": "send_alerts",
+    "Knowledge Base": "manage_knowledge_base",
   };
 
   let items = [...(NAVIGATION[role] || [])];

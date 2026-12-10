@@ -8,10 +8,13 @@ from app.routers.users import router as users_router
 from app.routers.admin import router as admin_router
 from app.routers.tickets import router as tickets_router
 from app.routers.notifications import router as notifications_router
+from app.routers.knowledge_base import router as knowledge_base_router
+from app.routers.ai_assistant import router as ai_assistant_router
 
 # Import Phase 10 models so SQLAlchemy can resolve User relationships at startup.
 from app.models.department import Department
 from app.models.team import Team
+from app.models.knowledge_article import KnowledgeArticle, KnowledgeFeedback
 
 from app.services.sla_monitor import (
     start_sla_monitor,
@@ -59,6 +62,8 @@ app.include_router(users_router)
 app.include_router(admin_router)
 app.include_router(tickets_router)
 app.include_router(notifications_router)
+app.include_router(knowledge_base_router)
+app.include_router(ai_assistant_router)
 
 
 # Home API

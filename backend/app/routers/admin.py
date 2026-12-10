@@ -1302,7 +1302,103 @@ SUPER_ADMIN_PERMISSION_CATALOG = {
     "manage_domains",
     "manage_sla",
     "manage_admin_permissions",
+    "send_alerts",
+    "manage_knowledge_base",
 }
+
+
+# ==========================================
+# ADMIN ALERTS (granular permission: send_alerts)
+# ==========================================
+
+@router.get("/alerts/recipients")
+def list_alert_recipients(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("send_alerts")),
+):
+    """Return active users available to receive a broadcast or targeted alert."""
+    recipients = (
+        db.query(User)
+        .join(Role)
+        .filter(User.is_active.is_(True))
+        .order_by(User.full_name.asc(), User.email.asc())
+        .all()
+    )
+    return [
+        {
+            "id": user.id,
+            "full_name": user.full_name,
+            "email": user.email,
+            "role": user.role.name if user.role else "user",
+        }
+        for user in recipients
+    ]
+
+
+@router.post("/alerts", status_code=201)
+def send_admin_alert(
+    payload: dict = Body(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_permission("send_alerts")),
+):
+    """Create a separate notification row for every selected active recipient."""
+    title = payload.get("title")
+    message = payload.get("message")
+    send_to_all = payload.get("send_to_all", False)
+    recipient_ids = payload.get("recipient_ids", [])
+
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 150:
+        raise HTTPException(status_code=422, detail="Title is required and must be 150 characters or fewer.")
+    if not isinstance(message, str) or not message.strip() or len(message.strip()) > 10000:
+        raise HTTPException(status_code=422, detail="Message is required and must be 10,000 characters or fewer.")
+    if not isinstance(send_to_all, bool):
+        raise HTTPException(status_code=422, detail="send_to_all must be true or false.")
+    if not isinstance(recipient_ids, list) or any(
+        isinstance(item, bool) or not isinstance(item, int) for item in recipient_ids
+    ):
+        raise HTTPException(status_code=422, detail="recipient_ids must be an array of user IDs.")
+
+    if send_to_all:
+        recipients = (
+            db.query(User)
+            .filter(User.is_active.is_(True))
+            .order_by(User.id.asc())
+            .all()
+        )
+    else:
+        unique_ids = sorted(set(recipient_ids))
+        if not unique_ids:
+            raise HTTPException(status_code=422, detail="Select at least one recipient or choose all active users.")
+        recipients = (
+            db.query(User)
+            .filter(User.id.in_(unique_ids), User.is_active.is_(True))
+            .all()
+        )
+        found_ids = {user.id for user in recipients}
+        missing_ids = set(unique_ids) - found_ids
+        if missing_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="One or more selected recipients do not exist or are not active."
+            )
+
+    if not recipients:
+        raise HTTPException(status_code=400, detail="There are no active users to receive this alert.")
+
+    notify_users(
+        db=db,
+        user_ids=[user.id for user in recipients],
+        title=title.strip(),
+        message=message.strip(),
+        notification_type="admin_alert",
+    )
+    db.commit()
+
+    return {
+        "message": "Alert sent successfully.",
+        "recipient_count": len(recipients),
+        "sent_to_all_active_users": send_to_all,
+    }
 
 
 @router.get("/my-access")

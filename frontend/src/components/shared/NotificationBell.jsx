@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bell, X, Clock3, CheckCheck, Ticket, LoaderCircle } from "lucide-react";
+import { Bell, X, Clock3, CheckCheck, Ticket, LoaderCircle, Trash2 } from "lucide-react";
 import api from "../../services/api";
 
 export default function NotificationBell({ onNotificationClick }) {
@@ -26,7 +26,12 @@ export default function NotificationBell({ onNotificationClick }) {
   useEffect(() => {
     refresh();
     const timer = window.setInterval(refresh, 30000);
-    return () => window.clearInterval(timer);
+    const handleUpdated = () => refresh();
+    window.addEventListener("helpdesk:notifications-updated", handleUpdated);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("helpdesk:notifications-updated", handleUpdated);
+    };
   }, [refresh]);
 
   const toggle = async () => {
@@ -66,6 +71,17 @@ export default function NotificationBell({ onNotificationClick }) {
     }
   };
 
+  const deleteNotification = async (item) => {
+    try {
+      await api.delete(`/notifications/${item.id}`);
+      setItems(current => current.filter(n => n.id !== item.id));
+      if (!item.is_read) setUnread(current => Math.max(0, current - 1));
+      window.dispatchEvent(new Event("helpdesk:notifications-updated"));
+    } catch (err) {
+      setError(err.response?.data?.detail || "Unable to delete notification.");
+    }
+  };
+
   return (
     <div className="relative">
       <button type="button" onClick={toggle} aria-label="Notifications" aria-expanded={open}
@@ -87,10 +103,13 @@ export default function NotificationBell({ onNotificationClick }) {
           <div className="max-h-[min(65vh,520px)] overflow-y-auto p-2">
             {loading ? <div className="flex justify-center py-10 muted-text"><LoaderCircle className="animate-spin"/></div> : items.length === 0 ?
               <div className="py-10 text-center"><Bell size={28} className="mx-auto muted-text"/><p className="mt-2 text-sm font-medium">No notifications yet</p><p className="muted-text mt-1 text-xs">Ticket activity will appear here.</p></div> :
-              items.map(item => <button key={item.id} type="button" onClick={() => openNotification(item)} className={`flex w-full gap-3 rounded-xl p-3 text-left transition hover:bg-current/5 ${item.is_read ? "opacity-70" : "bg-violet-500/5"}`}>
-                <span className={`mt-0.5 rounded-lg p-2 ${item.is_read ? "bg-current/5 muted-text" : "bg-violet-500/10 text-violet-500"}`}><Ticket size={17}/></span>
-                <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{item.title}</span>{!item.is_read && <span className="h-2 w-2 shrink-0 rounded-full bg-violet-500"/>}</span><span className="mt-1 block break-words text-xs muted-text">{item.message}</span><span className="muted-text mt-2 flex items-center gap-1 text-[11px]"><Clock3 size={12}/>{new Date(item.created_at).toLocaleString()}{item.ticket_id ? ` · Ticket #${item.ticket_id}` : ""}</span></span>
-              </button>)}
+              items.map(item => <div key={item.id} className={`flex gap-2 rounded-xl p-2 transition hover:bg-current/5 ${item.is_read ? "opacity-70" : "bg-violet-500/5"}`}>
+                <button type="button" onClick={() => openNotification(item)} className="flex min-w-0 flex-1 gap-3 p-1 text-left">
+                  <span className={`mt-0.5 rounded-lg p-2 ${item.is_read ? "bg-current/5 muted-text" : "bg-violet-500/10 text-violet-500"}`}><Ticket size={17}/></span>
+                  <span className="min-w-0 flex-1"><span className="flex items-center gap-2"><span className="truncate text-sm font-semibold">{item.title}</span>{!item.is_read && <span className="h-2 w-2 shrink-0 rounded-full bg-violet-500"/>}</span><span className="mt-1 block break-words text-xs muted-text">{item.message}</span><span className="muted-text mt-2 flex items-center gap-1 text-[11px]"><Clock3 size={12}/>{new Date(item.created_at).toLocaleString()}{item.ticket_id ? ` · Ticket #${item.ticket_id}` : ""}</span></span>
+                </button>
+                <button type="button" onClick={() => deleteNotification(item)} aria-label="Delete notification" title="Delete notification" className="self-start rounded-lg p-2 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-400"><Trash2 size={15}/></button>
+              </div>)}
           </div>
         </section>
       </>}
